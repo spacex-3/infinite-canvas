@@ -48,6 +48,8 @@ export type CanvasNodeMetadata = {
     quality?: string;
     imageOutputFormat?: string;
     imageBackground?: string;
+    imageGifFrameCount?: string;
+    imageGifFrameDurationMs?: string;
     count?: number;
     seconds?: string;
     vquality?: string;

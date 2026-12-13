@@ -60,6 +60,8 @@ export type AiConfig = {
     count: string;
     imageOutputFormat: string;
     imageBackground: string;
+    imageGifFrameCount: string;
+    imageGifFrameDurationMs: string;
     canvasImageCount: string;
     customChannels: CustomAiChannel[];
     imageChannelId: string;
@@ -69,7 +71,7 @@ export type AiConfig = {
 };
 
 export const CONFIG_STORE_KEY = "infinite-canvas:ai_config_store";
-export const CONFIG_STORE_VERSION = 11;
+export const CONFIG_STORE_VERSION = 12;
 
 export const ZPIKA_BASE_URL = "https://vip.zpika.com";
 export const ZPIKA_DIRECT_BASE_URL = "https://aivideo.zpika.com";
@@ -87,6 +89,7 @@ export const ZPIKA_VIDEO_MODELS = [ZPIKA_SEEDANCE_MODELS[2], ZPIKA_SEEDANCE_MODE
 export const ZPIKA_MINIMAX_VIDEO_MODELS = ["MiniMax-H3"] as const;
 export const ZPIKA_TEXT_MODELS = ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"] as const;
 export const ZPIKA_OPENAI_IMAGE_MODELS = [
+    "gemini-nano-banana-3",
     "gemini-3.1-flash-image-preview",
     "gemini-3-pro-image-preview",
     "gpt-image-2",
@@ -113,13 +116,13 @@ export const ZPIKA_OPENAI_IMAGE_MODELS = [
     "gpt-image-2.6-sunburst-4k",
 ] as const;
 export const ZPIKA_GEMINI_IMAGE_MODELS = ["gemini-3.1-flash-image", "gemini-3.0-pro-image"] as const;
-export const ZPIKA_IMAGE_MODELS = [...ZPIKA_OPENAI_IMAGE_MODELS, ...ZPIKA_GEMINI_IMAGE_MODELS] as const;
+export const ZPIKA_IMAGE_MODELS = [...ZPIKA_OPENAI_IMAGE_MODELS] as const;
 export const ZPIKA_BUILTIN_MODELS = [...ZPIKA_TEXT_MODELS, ...ZPIKA_IMAGE_MODELS, ...ZPIKA_VIDEO_MODELS, ...ZPIKA_MINIMAX_VIDEO_MODELS] as const;
 const REMOVED_ZPIKA_IMAGE_ALIASES = new Set(["nana-banana-2", "nana-banana-pro"]);
 
 export const ZPIKA_PREFERRED_MODELS = {
     text: ZPIKA_TEXT_MODELS,
-    openaiImage: [ZPIKA_OPENAI_IMAGE_MODELS[0], ZPIKA_OPENAI_IMAGE_MODELS[1], ZPIKA_OPENAI_IMAGE_MODELS[2], ZPIKA_OPENAI_IMAGE_MODELS[6]],
+    openaiImage: [ZPIKA_OPENAI_IMAGE_MODELS[0], ZPIKA_OPENAI_IMAGE_MODELS[1], ZPIKA_OPENAI_IMAGE_MODELS[2], ZPIKA_OPENAI_IMAGE_MODELS[3], ZPIKA_OPENAI_IMAGE_MODELS[7]],
     geminiImage: [],
     video: ZPIKA_SEEDANCE_MODELS,
     minimaxVideo: ZPIKA_MINIMAX_VIDEO_MODELS,
@@ -127,7 +130,7 @@ export const ZPIKA_PREFERRED_MODELS = {
 
 export const ZPIKA_DEFAULT_MODELS = {
     text: ZPIKA_TEXT_MODELS[0],
-    openaiImage: ZPIKA_OPENAI_IMAGE_MODELS[0],
+    openaiImage: "gemini-3.1-flash-image-preview",
     geminiImage: ZPIKA_GEMINI_IMAGE_MODELS[0],
     video: ZPIKA_SEEDANCE_MODELS[2],
     minimaxVideo: ZPIKA_MINIMAX_VIDEO_MODELS[0],
@@ -161,21 +164,6 @@ const defaultCustomChannels: CustomAiChannel[] = [
         textModels: [],
         audioModels: [],
         preferredModels: [...ZPIKA_PREFERRED_MODELS.openaiImage],
-        hostMode: "direct",
-        locked: true,
-    },
-    {
-        id: ZPIKA_GROUP_IDS.geminiImage,
-        name: "Gemini 画图（原生）",
-        protocol: "gemini",
-        baseUrl: ZPIKA_DIRECT_BASE_URL,
-        apiKey: "",
-        models: [],
-        imageModels: [],
-        videoModels: [],
-        textModels: [],
-        audioModels: [],
-        preferredModels: [...ZPIKA_PREFERRED_MODELS.geminiImage],
         hostMode: "direct",
         locked: true,
     },
@@ -242,6 +230,8 @@ export const defaultConfig: AiConfig = {
     count: "1",
     imageOutputFormat: "png",
     imageBackground: "auto",
+    imageGifFrameCount: "9",
+    imageGifFrameDurationMs: "200",
     canvasImageCount: "1",
     customChannels: defaultCustomChannels,
     imageChannelId: ZPIKA_GROUP_IDS.openaiImage,
@@ -387,6 +377,7 @@ function isVideoModelName(model: string) {
 
 function isImageModelName(model: string) {
     const value = model.toLowerCase();
+    if (isRetiredGeminiNativeImageModel(value)) return false;
     return (
         !isVideoModelName(model) &&
         !isAudioModelName(model) &&
@@ -401,6 +392,7 @@ function isImageModelName(model: string) {
             value.includes("sdxl") ||
             value.includes("stable-diffusion") ||
             value.includes("midjourney") ||
+            value === "gemini-nano-banana-3" ||
             (value.includes("gemini-3") && value.includes("image")))
     );
 }
@@ -421,7 +413,13 @@ function isAudioModelName(model: string) {
 }
 
 function isTextModelName(model: string) {
+    if (isRetiredGeminiNativeImageModel(model)) return false;
     return !isImageModelName(model) && !isVideoModelName(model) && !isAudioModelName(model);
+}
+
+function isRetiredGeminiNativeImageModel(model: string) {
+    const value = model.toLowerCase();
+    return ZPIKA_GEMINI_IMAGE_MODELS.some((item) => item.toLowerCase() === value);
 }
 
 export function modelMatchesCapability(model: string, capability?: ModelCapability) {
@@ -438,7 +436,7 @@ export function filterModelsByCapability(models: string[], capability?: ModelCap
 
 export function filterModelsForZpikaChannel(channelId: string, models: string[]) {
     const normalized = normalizeModelList(models);
-    if (channelId === ZPIKA_GROUP_IDS.openaiImage) return normalized.filter((model) => isOpenAiImageModelName(model) || (isGeminiImageModelName(model) && model.toLowerCase().endsWith("-preview")));
+    if (channelId === ZPIKA_GROUP_IDS.openaiImage) return normalized.filter((model) => isOpenAiImageModelName(model) || model.toLowerCase() === "gemini-nano-banana-3" || (isGeminiImageModelName(model) && model.toLowerCase().endsWith("-preview")));
     if (channelId === ZPIKA_GROUP_IDS.geminiImage) return normalized.filter((model) => isGeminiImageModelName(model) && !model.toLowerCase().endsWith("-preview"));
     if (channelId === ZPIKA_GROUP_IDS.video) return normalized.filter((model) => model.toLowerCase().includes("seedance"));
     if (channelId === ZPIKA_GROUP_IDS.minimaxVideo) return normalized.filter((model) => model.toLowerCase() === "minimax-h3");
@@ -604,7 +602,7 @@ export function migrateConfigToZpikaPreset(config: Partial<AiConfig>, persistedV
     const legacyGeminiDefault =
         isGeminiImageModelName(imageModel) &&
         (!imageModel.toLowerCase().endsWith("-preview") || config.imageChannelId === ZPIKA_GROUP_IDS.geminiImage || normalizeCustomChannelProtocol(legacyImageChannel?.protocol) === "gemini");
-    const upgradeImageDefault = upgradeProductDefaults && (!config.imageModel || REMOVED_ZPIKA_IMAGE_ALIASES.has(config.imageModel) || legacyGeminiDefault);
+    const upgradeImageDefault = upgradeProductDefaults && (!config.imageModel || REMOVED_ZPIKA_IMAGE_ALIASES.has(config.imageModel) || isRetiredGeminiNativeImageModel(config.imageModel) || legacyGeminiDefault);
     const next: AiConfig = {
         ...base,
         baseUrl: ZPIKA_BASE_URL,

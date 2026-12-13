@@ -35,7 +35,7 @@ export function CanvasImageSettingsPopover({ config, model: selectedModel, onCon
     const count = Math.max(1, Math.min(15, Math.floor(Math.abs(Number(config.count)) || 1)));
     const activeSize = config.size || "auto";
     const summaryParts = imageSettingsSummaryParts(model, quality);
-    const summary = [summaryParts.tier, summaryParts.resolution, summaryParts.quality, imageSizeLabel(activeSize), `${count} 张`, config.imageOutputFormat === "gif" ? "GIF" : ""].filter(Boolean).join(" · ");
+    const summary = [summaryParts.tier, summaryParts.resolution, summaryParts.quality, imageSizeLabel(activeSize), `${count} 张`, ["gif", "svg"].includes(config.imageOutputFormat) ? config.imageOutputFormat.toUpperCase() : ""].filter(Boolean).join(" · ");
     const updateOpen = (nextOpen: boolean) => {
         setOpen(nextOpen);
         onOpenChange?.(nextOpen);

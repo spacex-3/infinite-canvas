@@ -28,7 +28,7 @@ const aspectOptions = [
 type ImageSettingsPanelProps = {
     config: AiConfig;
     model?: string;
-    onConfigChange: (key: "quality" | "size" | "count" | "imageOutputFormat" | "imageBackground", value: string) => void;
+    onConfigChange: (key: "quality" | "size" | "count" | "imageOutputFormat" | "imageBackground" | "imageGifFrameCount" | "imageGifFrameDurationMs", value: string) => void;
     onModelChange?: (model: string) => void;
     theme: CanvasTheme;
     showTitle?: boolean;
@@ -47,7 +47,7 @@ export function ImageSettingsPanel({ config, model = config.model || config.imag
     const dimensionQuality = resolutionQuality(capabilities.lockedResolution) || quality;
     const count = Math.max(1, Math.min(maxCount, Math.floor(Math.abs(Number(config.count)) || 1)));
     const activeSize = config.size || "auto";
-    const outputFormat = capabilities.supportsGif && config.imageOutputFormat === "gif" ? "gif" : "png";
+    const outputFormat = capabilities.supportsGif && config.imageOutputFormat === "gif" ? "gif" : capabilities.supportsSvg && config.imageOutputFormat === "svg" ? "svg" : "png";
     const background = ["opaque", "transparent"].includes(config.imageBackground) ? config.imageBackground : "auto";
     const selectedAspect = availableAspectOptions.find((item) => item.value === activeSize);
     const dimensions = readSizeDimensions(activeSize, selectedAspect || availableAspectOptions[0], dimensionQuality);
@@ -163,16 +163,23 @@ export function ImageSettingsPanel({ config, model = config.model || config.imag
                         <CountInput value={count} max={maxCount} theme={theme} onChange={(value) => onConfigChange("count", String(value || 1))} />
                     </div>
                 </div>
-                {capabilities.supportsGif ? (
+                {capabilities.supportsGif || capabilities.supportsSvg ? (
                     <div className="space-y-2.5">
                         <SettingTitle color={theme.node.muted}>输出格式</SettingTitle>
-                        <div className="grid grid-cols-2 gap-2.5">
+                        <div className="grid grid-cols-3 gap-2.5">
                             <OptionPill selected={outputFormat === "png"} theme={theme} onClick={() => onConfigChange("imageOutputFormat", "png")}>PNG</OptionPill>
-                            <OptionPill selected={outputFormat === "gif"} theme={theme} onClick={() => onConfigChange("imageOutputFormat", "gif")}>GIF</OptionPill>
+                            {capabilities.supportsGif ? <OptionPill selected={outputFormat === "gif"} theme={theme} onClick={() => onConfigChange("imageOutputFormat", "gif")}>GIF</OptionPill> : null}
+                            {capabilities.supportsSvg ? <OptionPill selected={outputFormat === "svg"} theme={theme} onClick={() => onConfigChange("imageOutputFormat", "svg")}>SVG</OptionPill> : null}
                         </div>
                     </div>
                 ) : null}
-                {capabilities.supportsBackground && outputFormat !== "gif" ? (
+                {outputFormat === "gif" ? (
+                    <div className="grid grid-cols-2 gap-2.5">
+                        <NumberSetting label="帧数" value={config.imageGifFrameCount} min={2} max={16} suffix="帧" theme={theme} onChange={(value) => onConfigChange("imageGifFrameCount", value)} />
+                        <NumberSetting label="单帧时长" value={config.imageGifFrameDurationMs} min={20} max={2000} suffix="ms" theme={theme} onChange={(value) => onConfigChange("imageGifFrameDurationMs", value)} />
+                    </div>
+                ) : null}
+                {capabilities.supportsBackground && outputFormat === "png" ? (
                     <div className="space-y-2.5">
                         <SettingTitle color={theme.node.muted}>背景</SettingTitle>
                         <div className="grid grid-cols-3 gap-2.5">
@@ -268,6 +275,19 @@ function CountInput({ value, max, theme, onChange }: { value: number; max: numbe
                 onChange={(event) => onChange(Number(event.target.value) || null)}
                 onMouseDown={(event) => event.stopPropagation()}
             />
+        </label>
+    );
+}
+
+function NumberSetting({ label, value, min, max, suffix, theme, onChange }: { label: string; value: string; min: number; max: number; suffix: string; theme: CanvasTheme; onChange: (value: string) => void }) {
+    const commit = (input: HTMLInputElement) => onChange(String(Math.max(min, Math.min(max, Math.floor(Number(input.value) || min)))));
+    return (
+        <label className="space-y-1.5 text-xs" style={{ color: theme.node.muted }}>
+            <span>{label}</span>
+            <span className="flex h-9 overflow-hidden rounded-xl border" style={{ borderColor: theme.node.stroke, color: theme.node.text }}>
+                <input type="number" min={min} max={max} value={value} className="min-w-0 flex-1 bg-transparent px-3 outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" style={{ color: theme.node.text, WebkitTextFillColor: theme.node.text }} onChange={(event) => onChange(event.target.value)} onBlur={(event) => commit(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} onMouseDown={(event) => event.stopPropagation()} />
+                <span className="grid place-items-center px-2 text-[11px]" style={{ background: theme.node.fill }}>{suffix}</span>
+            </span>
         </label>
     );
 }

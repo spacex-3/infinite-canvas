@@ -216,6 +216,8 @@ function buildNodeConfig(globalConfig: AiConfig, node: CanvasNodeData, mode: Can
         quality: node.metadata?.quality || globalConfig.quality || defaultConfig.quality,
         imageOutputFormat: node.metadata?.imageOutputFormat || globalConfig.imageOutputFormat || defaultConfig.imageOutputFormat,
         imageBackground: node.metadata?.imageBackground || globalConfig.imageBackground || defaultConfig.imageBackground,
+        imageGifFrameCount: node.metadata?.imageGifFrameCount || globalConfig.imageGifFrameCount || defaultConfig.imageGifFrameCount,
+        imageGifFrameDurationMs: node.metadata?.imageGifFrameDurationMs || globalConfig.imageGifFrameDurationMs || defaultConfig.imageGifFrameDurationMs,
         size: mode === "image" ? node.metadata?.size || globalConfig.size || defaultConfig.size : globalConfig.size,
         videoSize: mode === "video" ? node.metadata?.videoSize || (node.type === CanvasNodeType.Video ? node.metadata?.size : undefined) || globalConfig.videoSize || defaultConfig.videoSize : globalConfig.videoSize,
         videoSeconds: node.metadata?.seconds || globalConfig.videoSeconds || defaultConfig.videoSeconds,

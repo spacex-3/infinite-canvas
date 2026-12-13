@@ -6,6 +6,7 @@ export type ImageModelCapabilities = {
     referenceLimit: number;
     supportsBackground: boolean;
     supportsGif: boolean;
+    supportsSvg: boolean;
     supportsMask: boolean;
     supportsOutputFormat: boolean;
     usesRatioSize: boolean;
@@ -13,7 +14,7 @@ export type ImageModelCapabilities = {
     supportsAutoSize: boolean;
 };
 
-const GEMINI_PREVIEW_MODELS = new Set(["gemini-3.1-flash-image-preview", "gemini-3-pro-image-preview"]);
+const GEMINI_OPENAI_MODELS = new Set(["gemini-nano-banana-3", "gemini-3.1-flash-image-preview", "gemini-3-pro-image-preview"]);
 const GPT_WEB_MODELS = new Set(["gpt-image-2", "gpt-image-2.5", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.6"]);
 const GEMINI_QUALITY_OPTIONS: ImageQualityOption[] = [
     { value: "1k", label: "1K" },
@@ -40,20 +41,21 @@ export function getImageModelCapabilities(model: string): ImageModelCapabilities
     const nativeVariant = value.match(/^gpt-image-(?:2\.5|2\.6)-(?:flare|sunburst)-(1k|2k|4k)$/);
     const fixedVariant = value.match(/^gpt-image-2-(1k|2k|4k)$/);
     const supersampling = /^gpt-image-2\.6-(?:flare|sunburst)$/.test(value);
-    const isGeminiPreview = isGeminiPreviewImageModel(value);
+    const isGeminiOpenAI = isGeminiOpenAIImageModel(value);
     const isWeb = GPT_WEB_MODELS.has(value);
     const lockedResolution = nativeVariant?.[1]?.toUpperCase() || fixedVariant?.[1]?.toUpperCase();
 
     return {
-        qualityOptions: isGeminiPreview ? GEMINI_QUALITY_OPTIONS : nativeVariant ? NATIVE_QUALITY_OPTIONS : fixedVariant ? FIXED_QUALITY_OPTIONS : lockedResolution || isWeb || supersampling ? [] : LEGACY_QUALITY_OPTIONS,
+        qualityOptions: isGeminiOpenAI ? GEMINI_QUALITY_OPTIONS : nativeVariant ? NATIVE_QUALITY_OPTIONS : fixedVariant ? FIXED_QUALITY_OPTIONS : lockedResolution || isWeb || supersampling ? [] : LEGACY_QUALITY_OPTIONS,
         lockedResolution: isWeb ? "Web · 最高约 1.5K" : supersampling ? "超分静图 · 按自身尺寸输出" : lockedResolution,
-        referenceLimit: nativeVariant ? 16 : 9,
+        referenceLimit: value === "gemini-nano-banana-3" ? 14 : nativeVariant ? 16 : 9,
         supportsBackground: value.startsWith("gpt-image-2"),
         supportsGif: value === "gpt-image-2.6",
-        supportsMask: value === "gpt-image-2",
+        supportsSvg: value === "gpt-image-2.6",
+        supportsMask: value === "gpt-image-2" || value === "gemini-3.1-flash-image-preview" || value === "gemini-3-pro-image-preview",
         supportsOutputFormat: value === "gpt-image-2.6" || supersampling || Boolean(nativeVariant) || Boolean(fixedVariant),
-        usesRatioSize: isGeminiPreview || value.startsWith("gpt-image-2"),
-        supportsExplicitDimensions: !isWeb && !nativeVariant && !fixedVariant,
+        usesRatioSize: isGeminiOpenAI || value.startsWith("gpt-image-2"),
+        supportsExplicitDimensions: !isGeminiOpenAI && !isWeb && !nativeVariant && !fixedVariant,
         supportsAutoSize: !nativeVariant && !fixedVariant,
     };
 }
@@ -104,7 +106,7 @@ export function normalizeImageQualityForModel(model: string, quality: string) {
     const capabilities = getImageModelCapabilities(model);
     if (!capabilities.qualityOptions.length) return undefined;
     const value = quality.trim().toLowerCase();
-    if (isGeminiPreviewImageModel(model)) {
+    if (isGeminiOpenAIImageModel(model)) {
         if (value === "4k" || value === "high") return "4k";
         if (value === "2k" || value === "medium" || value === "hd") return "2k";
         return "1k";
@@ -122,9 +124,9 @@ export function normalizeImageQualityForModel(model: string, quality: string) {
     return undefined;
 }
 
-function isGeminiPreviewImageModel(model: string) {
+function isGeminiOpenAIImageModel(model: string) {
     const value = model.trim().toLowerCase();
-    return GEMINI_PREVIEW_MODELS.has(value) || (value.includes("gemini") && value.includes("image") && value.endsWith("-preview"));
+    return GEMINI_OPENAI_MODELS.has(value) || (value.includes("gemini") && value.includes("image") && value.endsWith("-preview"));
 }
 
 export function imageQualityLabelForModel(model: string, quality: string) {

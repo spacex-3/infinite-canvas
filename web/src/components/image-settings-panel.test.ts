@@ -17,6 +17,9 @@ describe("image settings panel", () => {
         expect(source).toContain("Low / Medium / High 按 std 价，XHigh / Max 按 xhigh 价");
         expect(source).toContain("imageOutputFormat");
         expect(source).toContain("imageBackground");
+        expect(source).toContain("imageGifFrameCount");
+        expect(source).toContain("imageGifFrameDurationMs");
+        expect(source).toContain(">SVG<");
         expect(source).not.toContain("1:1(2k)");
         expect(source).not.toContain("16:9(4k)");
         expect(source).not.toContain("9:16(4k)");

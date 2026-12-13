@@ -103,9 +103,24 @@ function isOfficialOpenAIImageEndpoint(config: Pick<AiConfig, "channelMode" | "b
     }
 }
 
+function resolveImageOutputFormat(config: Pick<AiConfig, "imageOutputFormat">, capabilities: ReturnType<typeof getImageModelCapabilities>) {
+    if (config.imageOutputFormat === "gif" && capabilities.supportsGif) return "gif";
+    if (config.imageOutputFormat === "svg" && capabilities.supportsSvg) return "svg";
+    return "png";
+}
+
+function normalizeGifFrameCount(value: string) {
+    return Math.max(2, Math.min(16, Math.floor(Number(value) || 9)));
+}
+
+function normalizeGifFrameDuration(value: string) {
+    return Math.max(20, Math.min(2000, Math.floor(Number(value) || 200)));
+}
+
 function resolveImageDataUrl(item: Record<string, unknown>, outputFormat: string) {
     if (typeof item.b64_json === "string" && item.b64_json) {
-        return `data:image/${outputFormat === "jpg" ? "jpeg" : outputFormat};base64,${item.b64_json}`;
+        const mimeType = outputFormat === "jpg" ? "image/jpeg" : outputFormat === "svg" ? "image/svg+xml" : `image/${outputFormat}`;
+        return `data:${mimeType};base64,${item.b64_json}`;
     }
     if (typeof item.url === "string" && item.url) {
         return item.url;
@@ -208,18 +223,20 @@ export async function requestGeneration(config: AiConfig, prompt: string, onProg
     if (shouldUseFpbrowserVideoImageApi(config)) {
         return requestFpbrowserVideoImageGeneration(config, prompt, [], { n: requestedCount, quality, size: requestSize }, onProgress);
     }
-    const outputFormat = capabilities.supportsGif && config.imageOutputFormat === "gif" ? "gif" : "png";
-    const background = capabilities.supportsBackground && outputFormat !== "gif" && ["opaque", "transparent"].includes(config.imageBackground) ? config.imageBackground : undefined;
+    const outputFormat = resolveImageOutputFormat(config, capabilities);
+    const background = capabilities.supportsBackground && outputFormat === "png" && ["opaque", "transparent"].includes(config.imageBackground) ? config.imageBackground : undefined;
+    const animated = outputFormat === "gif";
     const payload = {
         model: config.model,
         prompt: withSystemPrompt(config, prompt),
         n: 1,
         async: true,
         ...(quality ? { quality } : {}),
-        ...(requestSize ? { size: requestSize } : {}),
+        ...(!animated && outputFormat !== "svg" && requestSize ? { size: requestSize } : {}),
         ...(background ? { background } : {}),
-        response_format: outputFormat === "gif" ? "url" : "b64_json",
+        response_format: outputFormat === "png" ? "b64_json" : "url",
         ...(capabilities.supportsOutputFormat ? { output_format: outputFormat } : {}),
+        ...(animated ? { frame_count: normalizeGifFrameCount(config.imageGifFrameCount), frame_duration_ms: normalizeGifFrameDuration(config.imageGifFrameDurationMs) } : {}),
     };
     try {
         const payloads = await Promise.all(
@@ -248,7 +265,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
         if (mask) throw new Error("Gemini 原生图片协议暂不支持蒙版编辑");
         return requestGeminiImage(config, requestPrompt, references, requestedCount, onProgress);
     }
-    const outputFormat = capabilities.supportsGif && config.imageOutputFormat === "gif" ? "gif" : "png";
+    const outputFormat = resolveImageOutputFormat(config, capabilities);
     if (mask && outputFormat === "gif") throw new Error("GIF 输出不支持蒙版编辑，请改用 PNG");
     if (mask && !capabilities.supportsMask) throw new Error(`${config.model} 尚未在画布验证蒙版编辑`);
     const quality = normalizeImageQualityForModel(config.model, config.quality);
@@ -257,32 +274,29 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
         if (mask) throw new Error("当前 fpbrowser2api 图片模型暂不支持蒙版编辑");
         return requestFpbrowserVideoImageGeneration(config, requestPrompt, references, { n: requestedCount, quality, size: requestSize }, onProgress);
     }
-    const formData = new FormData();
-    formData.set("model", config.model);
-    formData.set("prompt", withSystemPrompt(config, requestPrompt));
-    formData.set("n", "1");
-    formData.set("async", "true");
-    formData.set("response_format", outputFormat === "gif" ? "url" : "b64_json");
-    if (capabilities.supportsOutputFormat) formData.set("output_format", outputFormat);
-    if (quality) {
-        formData.set("quality", quality);
-    }
-    if (requestSize) {
-        formData.set("size", requestSize);
-    }
-    if (capabilities.supportsBackground && outputFormat !== "gif" && ["opaque", "transparent"].includes(config.imageBackground)) {
-        formData.set("background", config.imageBackground);
-    }
-    const files = await Promise.all(references.map(async (image) => dataUrlToFile({ ...image, dataUrl: await imageToDataUrl(image) })));
-    files.forEach((file) => formData.append("image", file));
-    if (mask) formData.set("mask", dataUrlToFile(mask));
+    const [referenceUrls, maskUrl] = await Promise.all([Promise.all(references.map(resolveOpenAIImageReferenceUrl)), mask ? resolveOpenAIImageReferenceUrl(mask) : Promise.resolve("")]);
+    const animated = outputFormat === "gif";
+    const payload = {
+        model: config.model,
+        prompt: withSystemPrompt(config, requestPrompt),
+        n: 1,
+        async: true,
+        images: outputFormat === "png" ? referenceUrls : referenceUrls.map((url) => ({ image_url: url })),
+        ...(maskUrl ? { mask: maskUrl } : {}),
+        response_format: outputFormat === "png" ? "b64_json" : "url",
+        ...(capabilities.supportsOutputFormat ? { output_format: outputFormat } : {}),
+        ...(quality ? { quality } : {}),
+        ...(!animated && outputFormat !== "svg" && requestSize ? { size: requestSize } : {}),
+        ...(capabilities.supportsBackground && outputFormat === "png" && ["opaque", "transparent"].includes(config.imageBackground) ? { background: config.imageBackground } : {}),
+        ...(animated ? { frame_count: normalizeGifFrameCount(config.imageGifFrameCount), frame_duration_ms: normalizeGifFrameDuration(config.imageGifFrameDurationMs) } : {}),
+    };
 
     try {
         const payloads = await Promise.all(
             Array.from({ length: requestedCount }, async () =>
                 config.channelMode === "remote"
-                    ? requestRemoteImageTask(config, "/images/edits", formData, aiHeaders(config), onProgress, onTaskRecovery)
-                    : requestUpstreamImageTask(config, "/images/edits", formData, aiHeaders(config), onProgress, onTaskRecovery),
+                    ? requestRemoteImageTask(config, "/images/edits", payload, aiHeaders(config, "application/json"), onProgress, onTaskRecovery)
+                    : requestUpstreamImageTask(config, "/images/edits", payload, aiHeaders(config, "application/json"), onProgress, onTaskRecovery),
             ),
         );
         const images = payloads.flatMap((payloadData) => parseImagePayload(payloadData, outputFormat));
@@ -294,15 +308,17 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
 }
 
 function assertImageProtocolModel(config: Pick<AiConfig, "channelMode" | "protocol" | "model">) {
-    if (config.channelMode !== "local" || !config.model.toLowerCase().includes("gemini") || !config.model.toLowerCase().includes("image")) return;
-    const preview = config.model.toLowerCase().endsWith("-preview");
-    if (config.protocol === "gemini" && preview) throw new Error("带 -preview 的 Gemini 图片模型请放在 OpenAI 图片分组使用");
-    if (config.protocol !== "gemini" && !preview) throw new Error("不带 -preview 的 Gemini 图片模型请放在 Gemini 原生分组使用");
+    const model = config.model.toLowerCase();
+    const isNanoBanana3 = model === "gemini-nano-banana-3";
+    if (config.channelMode !== "local" || !model.includes("gemini") || (!model.includes("image") && !isNanoBanana3)) return;
+    const openAIImagesModel = model.endsWith("-preview") || isNanoBanana3;
+    if (config.protocol === "gemini" && openAIImagesModel) throw new Error("当前 Gemini / Banana 图片模型请放在 OpenAI 图片分组使用");
+    if (config.protocol !== "gemini" && !openAIImagesModel) throw new Error("旧 Gemini 原生图片模型已停止提供，请重新拉取当前图片模型");
 }
 
 export async function recoverImageGeneration(config: AiConfig, recovery: ImageTaskRecovery, onProgress?: GenerationProgressCallback) {
     config = resolveCustomChannelConfig(config, "image", (config.model || config.imageModel).trim());
-    const outputFormat = getImageModelCapabilities(config.model).supportsGif && config.imageOutputFormat === "gif" ? "gif" : "png";
+    const outputFormat = resolveImageOutputFormat(config, getImageModelCapabilities(config.model));
     try {
         if (!recovery.protocol && recovery.resultUrl) return [{ id: nanoid(), dataUrl: recovery.resultUrl }];
         const payload = recovery.protocol === "upstream" && recovery.path ? await waitUpstreamImageTask(config, recovery.path, recovery.taskId, onProgress) : await waitRemoteImageTask(config, recovery.taskId, onProgress);
@@ -570,6 +586,10 @@ async function requestFpbrowserVideoImageGeneration(config: AiConfig, prompt: st
 }
 
 async function resolveFpbrowserImageReferenceUrl(image: ReferenceImage) {
+    return resolveOpenAIImageReferenceUrl(image);
+}
+
+async function resolveOpenAIImageReferenceUrl(image: ReferenceImage) {
     const directUrl = image.url || image.dataUrl;
     if (isPublicMediaUrl(directUrl)) return directUrl;
     const dataUrl = await imageToDataUrl(image);

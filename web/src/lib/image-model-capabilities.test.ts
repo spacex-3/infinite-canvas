@@ -13,14 +13,21 @@ describe("image model capabilities", () => {
     });
 
     test("uses literal Gemini resolution values and omits web quality", () => {
+        expect(normalizeImageQualityForModel("gemini-nano-banana-3", "high")).toBe("4k");
         expect(normalizeImageQualityForModel("gemini-3.1-flash-image-preview", "high")).toBe("4k");
         expect(normalizeImageQualityForModel("gemini-3.1-flash-image-preview", "2k")).toBe("2k");
         expect(normalizeImageQualityForModel("gpt-image-2.6", "high")).toBeUndefined();
     });
 
+    test("recognizes Nano Banana 3 OpenAI image capabilities", () => {
+        expect(getImageModelCapabilities("gemini-nano-banana-3")).toMatchObject({ referenceLimit: 14, usesRatioSize: true, supportsExplicitDimensions: false });
+        expect(getImageModelCapabilities("gemini-nano-banana-3").qualityOptions.map((option) => option.value)).toEqual(["1k", "2k", "4k"]);
+    });
+
     test("exposes background, mask and GIF only on supported models", () => {
         expect(getImageModelCapabilities("gpt-image-2")).toMatchObject({ supportsBackground: true, supportsMask: true, supportsGif: false });
-        expect(getImageModelCapabilities("gpt-image-2.6")).toMatchObject({ supportsBackground: true, supportsMask: false, supportsGif: true });
+        expect(getImageModelCapabilities("gpt-image-2.6")).toMatchObject({ supportsBackground: true, supportsMask: false, supportsGif: true, supportsSvg: true });
+        expect(getImageModelCapabilities("gemini-3.1-flash-image-preview")).toMatchObject({ supportsMask: true });
         expect(getImageModelCapabilities("gpt-image-2.5-sunburst-4k")).toMatchObject({ supportsBackground: true, supportsGif: false, referenceLimit: 16 });
         expect(getImageModelCapabilities("gpt-image-2.6-flare")).toMatchObject({ lockedResolution: "超分静图 · 按自身尺寸输出", supportsGif: false, qualityOptions: [] });
     });

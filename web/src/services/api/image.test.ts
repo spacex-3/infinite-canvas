@@ -52,11 +52,19 @@ describe("semantic image resolution mapping", () => {
 
     test("submits OpenAI-format images as upstream async tasks", () => {
         expect(source).toContain("async: true");
-        expect(source).toContain('formData.set("async", "true")');
+        expect(source).toContain("images: outputFormat ===");
+        expect(source).toContain("resolveOpenAIImageReferenceUrl");
+        expect(source).toContain('aiHeaders(config, "application/json")');
         expect(source).toContain("requestUpstreamImageTask");
         expect(source).toContain("export async function recoverImageGeneration");
         expect(source).toContain("proxyTaskImageUrls(task.response, taskId)");
         expect(source).toContain("/content/${index}");
+    });
+
+    test("supports GIF frame controls and SVG output", () => {
+        expect(source).toContain("frame_count");
+        expect(source).toContain("frame_duration_ms");
+        expect(source).toContain('config.imageOutputFormat === "svg"');
     });
 });
 

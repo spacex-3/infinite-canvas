@@ -4,14 +4,12 @@ import * as configStore from "./use-config-store";
 
 const {
     applyPreferredModelsToChannel,
-    assertChannelSupportsCapability,
     canUseCustomChannel,
     defaultConfig,
     filterModelsByCapability,
     filterModelsForZpikaChannel,
     isModelAvailableForCapability,
     isModelSelectedForChannel,
-    isAiConfigReady,
     migrateConfigToZpikaPreset,
     normalizeCustomChannelProtocol,
     resolveChannelBaseUrl,
@@ -21,7 +19,6 @@ const {
     ZPIKA_DEFAULT_MODELS,
     ZPIKA_DIRECT_BASE_URL,
     ZPIKA_GROUP_IDS,
-    ZPIKA_OPENAI_IMAGE_MODELS,
 } = configStore;
 
 describe("custom channel access", () => {
@@ -64,11 +61,11 @@ describe("custom channel access", () => {
         expect(defaultConfig.videoModel).toBe("doubao-seedance-2-0-mini-260615");
         expect(defaultConfig.textModel).toBe(ZPIKA_DEFAULT_MODELS.text);
         expect(defaultConfig.textModel).toBe("gpt-5.6-sol");
-        expect(defaultConfig.customChannels.map((channel) => channel.id)).toEqual([ZPIKA_GROUP_IDS.text, ZPIKA_GROUP_IDS.openaiImage, ZPIKA_GROUP_IDS.geminiImage, ZPIKA_GROUP_IDS.video, ZPIKA_GROUP_IDS.minimaxVideo]);
+        expect(defaultConfig.customChannels.map((channel) => channel.id)).toEqual([ZPIKA_GROUP_IDS.text, ZPIKA_GROUP_IDS.openaiImage, ZPIKA_GROUP_IDS.video, ZPIKA_GROUP_IDS.minimaxVideo]);
         expect(defaultConfig.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.text)?.hostMode).toBe("base");
         expect(defaultConfig.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.text)?.textModels).toEqual([]);
         expect(defaultConfig.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.openaiImage)?.imageModels).toEqual([]);
-        expect(defaultConfig.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.geminiImage)?.hostMode).toBe("direct");
+        expect(defaultConfig.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.geminiImage)).toBeUndefined();
         expect(defaultConfig.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.video)?.hostMode).toBe("direct");
         expect(defaultConfig.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.video)?.videoModels).toEqual([]);
         expect(defaultConfig.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.minimaxVideo)?.videoModels).toEqual([]);
@@ -170,14 +167,14 @@ describe("custom channel access", () => {
             ],
         });
 
-        expect(migrated.customChannels).toHaveLength(5);
+        expect(migrated.customChannels).toHaveLength(4);
         expect(migrated.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.text)).toMatchObject({
             apiKey: "text-key",
             textModels: ["gpt-5.6-terra", "gpt-5.6-sol"],
             hostMode: "base",
             locked: true,
         });
-        expect(migrated.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.geminiImage)).toMatchObject({ apiKey: "gemini-key", imageModels: [], hostMode: "direct", protocol: "gemini" });
+        expect(migrated.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.geminiImage)).toBeUndefined();
         expect(migrated.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.openaiImage)).toMatchObject({
             apiKey: "openai-image-key",
             imageModels: ["gpt-image-2"],
@@ -202,12 +199,12 @@ describe("custom channel access", () => {
         const config = {
             ...defaultConfig,
             channelMode: "local" as const,
-            imageChannelId: ZPIKA_GROUP_IDS.geminiImage,
+            imageChannelId: ZPIKA_GROUP_IDS.openaiImage,
             videoChannelId: ZPIKA_GROUP_IDS.video,
             textChannelId: ZPIKA_GROUP_IDS.text,
             customChannels: defaultConfig.customChannels.map((channel) => {
-                if (channel.id === ZPIKA_GROUP_IDS.geminiImage) {
-                    return { ...channel, apiKey: "image-key", models: ["gemini-3.1-flash-image"], imageModels: ["gemini-3.1-flash-image"] };
+                if (channel.id === ZPIKA_GROUP_IDS.openaiImage) {
+                    return { ...channel, apiKey: "image-key", models: ["gemini-3.1-flash-image-preview"], imageModels: ["gemini-3.1-flash-image-preview"] };
                 }
                 if (channel.id === ZPIKA_GROUP_IDS.video) {
                     return { ...channel, apiKey: "video-key", models: ["doubao-seedance-2-0-mini-260615"], videoModels: ["doubao-seedance-2-0-mini-260615"] };
@@ -219,11 +216,11 @@ describe("custom channel access", () => {
             }),
         };
 
-        expect(resolveCustomChannelConfig(config, "image", "gemini-3.1-flash-image")).toMatchObject({
-            protocol: "gemini",
+        expect(resolveCustomChannelConfig(config, "image", "gemini-3.1-flash-image-preview")).toMatchObject({
+            protocol: "openai",
             baseUrl: ZPIKA_DIRECT_BASE_URL,
             apiKey: "image-key",
-            model: "gemini-3.1-flash-image",
+            model: "gemini-3.1-flash-image-preview",
         });
         expect(resolveCustomChannelConfig(config, "video", "doubao-seedance-2-0-mini-260615")).toMatchObject({
             protocol: "fpbrowser2api",
@@ -241,29 +238,18 @@ describe("custom channel access", () => {
         expect(resolveChannelBaseUrl(config, { hostMode: "base", baseUrl: "https://ignored.example.com" })).toBe(ZPIKA_BASE_URL);
     });
 
-    test("does not auto-select native Gemini models", () => {
-        const channel = defaultConfig.customChannels.find((item) => item.id === ZPIKA_GROUP_IDS.geminiImage)!;
-        const patched = applyPreferredModelsToChannel(channel, ["gemini-3.1-flash-image", "gemini-3.0-pro-image", "gemini-3.1-flash-image-preview"]);
-        expect(patched.models).toEqual([]);
-        expect(patched.imageModels).toEqual([]);
-    });
-
-    test("removes a persisted native Gemini default while keeping the original protocol available", () => {
+    test("removes a persisted native Gemini default and channel", () => {
         const migrated = migrateConfigToZpikaPreset(
             {
                 imageChannelId: ZPIKA_GROUP_IDS.geminiImage,
                 imageModel: "gemini-3.1-flash-image",
-                customChannels: defaultConfig.customChannels.map((channel) =>
-                    channel.id === ZPIKA_GROUP_IDS.geminiImage
-                        ? { ...channel, apiKey: "gemini-key", models: ["gemini-3.1-flash-image"], imageModels: ["gemini-3.1-flash-image"] }
-                        : channel,
-                ),
+                customChannels: [...defaultConfig.customChannels, { id: ZPIKA_GROUP_IDS.geminiImage, name: "旧 Gemini 原生", protocol: "gemini", baseUrl: ZPIKA_DIRECT_BASE_URL, apiKey: "gemini-key", models: ["gemini-3.1-flash-image"], imageModels: ["gemini-3.1-flash-image"], videoModels: [], textModels: [], audioModels: [] }],
             },
             10,
         );
         expect(migrated.imageChannelId).toBe(ZPIKA_GROUP_IDS.openaiImage);
         expect(migrated.imageModel).toBe(ZPIKA_DEFAULT_MODELS.openaiImage);
-        expect(migrated.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.geminiImage)).toMatchObject({ apiKey: "gemini-key", models: [], imageModels: [], protocol: "gemini" });
+        expect(migrated.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.geminiImage)).toBeUndefined();
     });
 
     test("does not inject Seedance models when the key only returns Veo", () => {
@@ -278,13 +264,10 @@ describe("custom channel access", () => {
         expect(patched.videoModels).toEqual(["doubao-seedance-2-0-mini-260615"]);
     });
 
-    test("keeps OpenAI Images and Gemini native protocols available together", () => {
+    test("keeps all current Gemini image models in OpenAI Images", () => {
         const openaiChannel = defaultConfig.customChannels.find((item) => item.id === ZPIKA_GROUP_IDS.openaiImage)!;
-        const geminiChannel = defaultConfig.customChannels.find((item) => item.id === ZPIKA_GROUP_IDS.geminiImage)!;
         expect(openaiChannel.protocol).toBe("openai");
-        expect(geminiChannel.protocol).toBe("gemini");
-        expect(filterModelsForZpikaChannel(openaiChannel.id, ["gemini-3.1-flash-image-preview", "gpt-image-2.6", "gpt-5.6-sol"])).toEqual(["gemini-3.1-flash-image-preview", "gpt-image-2.6"]);
-        expect(filterModelsForZpikaChannel(geminiChannel.id, ["gemini-3.1-flash-image", "gemini-3.1-flash-image-preview", "gpt-image-2.6"])).toEqual(["gemini-3.1-flash-image"]);
+        expect(filterModelsForZpikaChannel(openaiChannel.id, ["gemini-nano-banana-3", "gemini-3.1-flash-image-preview", "gemini-3.1-flash-image", "gpt-image-2.6", "gpt-5.6-sol"])).toEqual(["gemini-nano-banana-3", "gemini-3.1-flash-image-preview", "gpt-image-2.6"]);
     });
 
     test("keeps MiniMax H3 in its own video key group", () => {
@@ -313,70 +296,24 @@ describe("custom channel access", () => {
         expect(migrated.customChannels.flatMap((channel) => channel.models)).not.toContain("nana-banana-pro");
     });
 
-    test("limits Gemini custom channels to image capability", () => {
-        const config = {
-            ...defaultConfig,
-            channelMode: "local" as const,
-            protocol: "gemini" as const,
-            customChannels: defaultConfig.customChannels.map((channel) =>
-                channel.id === ZPIKA_GROUP_IDS.geminiImage
-                    ? {
-                          ...channel,
-                          apiKey: "gemini-key",
-                          models: ["gemini-3.1-flash-image"],
-                          imageModels: ["gemini-3.1-flash-image"],
-                      }
-                    : channel,
-            ),
-        };
-        const effective = resolveEffectiveConfig(config, null, true);
-        const gemini = effective.customChannels.find((channel) => channel.id === ZPIKA_GROUP_IDS.geminiImage);
-        expect(gemini).toMatchObject({ videoModels: [], textModels: [], audioModels: [], imageModels: ["gemini-3.1-flash-image"] });
-        expect(() => assertChannelSupportsCapability(config, "video")).toThrow("Gemini 原生图片协议仅支持图片生成和参考图编辑");
-        expect(() => assertChannelSupportsCapability({ ...config, channelMode: "remote" }, "video")).not.toThrow();
-    });
-
-    test("falls back to the channel that contains a node-selected model", () => {
+    test("routes Nano Banana 3 through the OpenAI image key", () => {
         const config = {
             ...defaultConfig,
             channelMode: "local" as const,
             imageChannelId: ZPIKA_GROUP_IDS.openaiImage,
             customChannels: defaultConfig.customChannels.map((channel) => {
                 if (channel.id === ZPIKA_GROUP_IDS.openaiImage) {
-                    return { ...channel, apiKey: "one", models: ["gpt-image-2"], imageModels: ["gpt-image-2"] };
-                }
-                if (channel.id === ZPIKA_GROUP_IDS.geminiImage) {
-                    return { ...channel, apiKey: "two", models: ["gemini-3.1-flash-image"], imageModels: ["gemini-3.1-flash-image"] };
+                    return { ...channel, apiKey: "image-key", models: ["gemini-nano-banana-3"], imageModels: ["gemini-nano-banana-3"] };
                 }
                 return channel;
             }),
         };
 
-        expect(resolveCustomChannelConfig(config, "image", "gemini-3.1-flash-image")).toMatchObject({
+        expect(resolveCustomChannelConfig(config, "image", "gemini-nano-banana-3")).toMatchObject({
             baseUrl: ZPIKA_DIRECT_BASE_URL,
-            apiKey: "two",
-            model: "gemini-3.1-flash-image",
-            protocol: "gemini",
-        });
-    });
-
-    test("uses a keyed duplicate-model channel instead of opening configuration", () => {
-        const config = {
-            ...defaultConfig,
-            channelMode: "local" as const,
-            imageChannelId: ZPIKA_GROUP_IDS.openaiImage,
-            customChannels: defaultConfig.customChannels.map((channel) => {
-                if (channel.id === ZPIKA_GROUP_IDS.openaiImage) return { ...channel, apiKey: "" };
-                if (channel.id === ZPIKA_GROUP_IDS.geminiImage) return { ...channel, apiKey: "gemini-key" };
-                return channel;
-            }),
-        };
-
-        expect(isAiConfigReady(config, "gemini-3.1-flash-image")).toBe(true);
-        expect(resolveCustomChannelConfig(config, "image", "gemini-3.1-flash-image")).toMatchObject({
-            apiKey: "gemini-key",
-            protocol: "gemini",
-            model: "gemini-3.1-flash-image",
+            apiKey: "image-key",
+            model: "gemini-nano-banana-3",
+            protocol: "openai",
         });
     });
 

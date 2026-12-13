@@ -59,7 +59,7 @@ type GenerationLog = {
     thumbnails: string[];
 };
 
-type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "size" | "count" | "imageOutputFormat" | "imageBackground">;
+type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "size" | "count" | "imageOutputFormat" | "imageBackground" | "imageGifFrameCount" | "imageGifFrameDurationMs">;
 
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
 
@@ -276,6 +276,8 @@ export default function ImagePage() {
         if (log.config.count) updateConfig("count", log.config.count);
         if (log.config.imageOutputFormat) updateConfig("imageOutputFormat", log.config.imageOutputFormat);
         if (log.config.imageBackground) updateConfig("imageBackground", log.config.imageBackground);
+        if (log.config.imageGifFrameCount) updateConfig("imageGifFrameCount", log.config.imageGifFrameCount);
+        if (log.config.imageGifFrameDurationMs) updateConfig("imageGifFrameDurationMs", log.config.imageGifFrameDurationMs);
         setResults(log.images.map((image) => ({ id: image.id, status: "success", image })));
     };
 
@@ -764,6 +766,8 @@ function normalizeLogConfig(log: Partial<GenerationLog>): GenerationLogConfig {
         count: log.config?.count || String(log.imageCount || log.successCount || 1),
         imageOutputFormat: log.config?.imageOutputFormat || "png",
         imageBackground: log.config?.imageBackground || "auto",
+        imageGifFrameCount: log.config?.imageGifFrameCount || "9",
+        imageGifFrameDurationMs: log.config?.imageGifFrameDurationMs || "200",
     };
 }
 
@@ -822,6 +826,8 @@ function buildLog({
         count: config.count,
         imageOutputFormat: config.imageOutputFormat,
         imageBackground: config.imageBackground,
+        imageGifFrameCount: config.imageGifFrameCount,
+        imageGifFrameDurationMs: config.imageGifFrameDurationMs,
     };
     return {
         id: nanoid(),

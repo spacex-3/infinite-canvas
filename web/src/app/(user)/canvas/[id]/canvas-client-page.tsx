@@ -92,7 +92,7 @@ const NODE_STATUS_LOADING = "loading" as const;
 const NODE_STATUS_SUCCESS = "success" as const;
 const NODE_STATUS_ERROR = "error" as const;
 const IMAGE_BATCH_CONCURRENCY = 2;
-const MASK_EDIT_MODELS = new Set(["gpt-image-2"]);
+const MASK_EDIT_MODELS = new Set(["gpt-image-2", "gemini-3.1-flash-image-preview", "gemini-3-pro-image-preview"]);
 const IMAGE_PROMPT_REVERSE_PRESET = `请根据参考图片反推一段适合用于 AI 生图的提示词。
 
 要求：
@@ -2115,6 +2115,8 @@ function InfiniteCanvasPage() {
                           quality: savedImageMetadata.quality || effectiveConfig.quality,
                           imageOutputFormat: savedImageMetadata.imageOutputFormat || effectiveConfig.imageOutputFormat,
                           imageBackground: savedImageMetadata.imageBackground || effectiveConfig.imageBackground,
+                          imageGifFrameCount: savedImageMetadata.imageGifFrameCount || effectiveConfig.imageGifFrameCount,
+                          imageGifFrameDurationMs: savedImageMetadata.imageGifFrameDurationMs || effectiveConfig.imageGifFrameDurationMs,
                           size: savedImageMetadata.size || effectiveConfig.size,
                           count: "1",
                       }
@@ -2194,7 +2196,7 @@ function InfiniteCanvasPage() {
                 const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
                 const imageSize = fitNodeSize(uploadedImage.width, uploadedImage.height, imageConfig.width, imageConfig.height);
                 const generationMetadata = savedImageMetadata?.generationType
-                    ? { generationType: savedImageMetadata.generationType, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageOutputFormat: generationConfig.imageOutputFormat, imageBackground: generationConfig.imageBackground, count: savedImageMetadata.count || 1, references: savedImageMetadata.references }
+                    ? { generationType: savedImageMetadata.generationType, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageOutputFormat: generationConfig.imageOutputFormat, imageBackground: generationConfig.imageBackground, imageGifFrameCount: generationConfig.imageGifFrameCount, imageGifFrameDurationMs: generationConfig.imageGifFrameDurationMs, count: savedImageMetadata.count || 1, references: savedImageMetadata.references }
                     : buildImageGenerationMetadata(useReferenceImages ? "edit" : "generation", generationConfig, 1, retryImages);
                 setNodes((prev) =>
                     prev.map((item) =>
@@ -2923,6 +2925,8 @@ function buildImageGenerationMetadata(type: CanvasImageGenerationType, config: A
         quality: config.quality,
         imageOutputFormat: config.imageOutputFormat,
         imageBackground: config.imageBackground,
+        imageGifFrameCount: config.imageGifFrameCount,
+        imageGifFrameDurationMs: config.imageGifFrameDurationMs,
         count,
         references: references.map(referenceUrl).filter((url): url is string => Boolean(url)),
     };
@@ -3067,6 +3071,8 @@ function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | undefine
         quality: node?.metadata?.quality || config.quality || defaultConfig.quality,
         imageOutputFormat: node?.metadata?.imageOutputFormat || config.imageOutputFormat || defaultConfig.imageOutputFormat,
         imageBackground: node?.metadata?.imageBackground || config.imageBackground || defaultConfig.imageBackground,
+        imageGifFrameCount: node?.metadata?.imageGifFrameCount || config.imageGifFrameCount || defaultConfig.imageGifFrameCount,
+        imageGifFrameDurationMs: node?.metadata?.imageGifFrameDurationMs || config.imageGifFrameDurationMs || defaultConfig.imageGifFrameDurationMs,
         size: mode === "image" ? node?.metadata?.size || config.size || defaultConfig.size : config.size,
         videoSize: mode === "video" ? node?.metadata?.videoSize || (node?.type === CanvasNodeType.Video ? node.metadata?.size : undefined) || config.videoSize || defaultConfig.videoSize : config.videoSize,
         videoSeconds: node?.metadata?.seconds || config.videoSeconds || defaultConfig.videoSeconds,
